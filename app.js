@@ -135,7 +135,9 @@ async function analise() {
 const kpi = (l, v, s, c) => h("div", { class: "kpi" }, h("span", {}, l), h("strong", { class: c || "" }, v), h("small", {}, s));
 function monthTable(d, get) {
   const ms = Array.from({ length: 6 }, (_, i) => addM(d.month, i - 5)), rows = S.base.cats.filter((c) => ["income", "expense"].includes(c.kind)).map((c) => [c, ms.map((m) => get(m).cat[c.id] || 0)]).filter(([, v]) => v.some(Boolean));
-  return h("div", { class: "card" }, h("h3", {}, "Categoria por mês"), h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Categoria"), ms.map((m) => h("th", {}, mName(m))))), h("tbody", {}, rows.map(([c, v]) => h("tr", {}, h("td", {}, h("a", { href: `#/lancamentos?cat=${c.id}` }, c.name)), v.map((x) => h("td", {}, x ? brl(x, 0) : "–"))))))));
+  const by = new Map(); for (const r of rows) by.set(r[0].grp, [...(by.get(r[0].grp) || []), r]);
+  return h("div", { class: "card" }, h("h3", {}, "Categoria por mês"), h("p", { class: "note tight" }, "Toque em uma categoria para ver os lançamentos."), h("div", { class: "scroll" }, h("table", { class: "months" }, h("thead", {}, h("tr", {}, h("th", {}, "Categoria"), ms.map((m) => h("th", {}, mName(m))))), [...by].map(([g, l]) => h("tbody", {}, h("tr", { class: "grp" }, h("th", { scope: "colgroup" }, h("span", {}, icon(GICON[g] || "tag", 18), g)), ms.map((_, i) => { const t = l.reduce((s, [, v]) => s + (v[i] || 0), 0); return h("td", {}, l.length > 1 && t ? brl(t, 0) : ""); })),
+    l.map(([c, v]) => h("tr", { class: "go", onclick: (e) => { if (!e.target.closest("a")) location.hash = `#/lancamentos?cat=${c.id}`; } }, h("td", {}, h("a", { href: `#/lancamentos?cat=${c.id}` }, c.name)), v.map((x) => h("td", { class: x ? null : "nil" }, x ? brl(x, 0) : "–")))))))));
 }
 
 // ---------- Extrato ----------
