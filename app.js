@@ -141,7 +141,7 @@ function monthTable(d, get) {
 }
 
 // ---------- Extrato ----------
-const GICON = { "Alimentação": "food", Moradia: "house", "Educação": "book", Igreja: "church", "Saúde": "heart", Transporte: "car", Pessoais: "person", Lazer: "ticket", "Serviços Financeiros": "fee", Receita: "money", "Transferências": "swap" };
+const GICON = { Receitas: "money", Casa: "house", "Contas do mês": "bolt", Mercado: "cart", "Comer fora": "food", Transporte: "car", "Saúde": "heart", Esporte: "gym", Igreja: "church", "Educação": "book", Compras: "bag", Lazer: "ticket", Viagens: "plane", "Dívidas e taxas": "fee", Investimentos: "piggy", "Transferências": "swap", Receita: "money", "Alimentação": "food", Moradia: "house", Pessoais: "person", "Serviços Financeiros": "fee" };
 const dayName = (d) => { const t = new Date(d + "T12:00:00"), now = new Date(), y = new Date(now - 864e5), same = (a) => a.toDateString() === t.toDateString(); return same(now) ? "Hoje" : same(y) ? "Ontem" : t.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", ...(t.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) }); };
 async function lancamentos() {
   const p = query(), go = (k, v) => { v ? p.set(k, v) : p.delete(k); if (k !== "page") p.delete("page"); location.hash = "#/lancamentos?" + p; };
@@ -210,20 +210,23 @@ function editCategory(c, budget) {
   const only = (k) => { bud.hidden = flex.hidden = k !== "expense"; }; only(c?.kind || "expense");
   const d = sheet(c ? c.name : "Nova categoria", h("form", { class: "stack", onsubmit: act(async (e) => {
     const f = fv(e.target), raw = (f.amount || "").trim(), amount = f.kind === "expense" && raw ? money(raw) : 0;
-    if (c) { await api("PATCH", "categories/" + c.id, { ...c, name: f.name, kind: f.kind, flex: f.flex, active: !!f.active }); if (amount !== (budget || 0)) await api("PUT", "budgets", { category_id: c.id, amount }); }
+    if (c) { await api("PATCH", "categories/" + c.id, { ...c, name: f.name, grp: f.grp, kind: f.kind, flex: f.flex, active: !!f.active }); if (amount !== (budget || 0)) await api("PUT", "budgets", { category_id: c.id, amount }); }
     else { const had = new Set(S.base.cats.map((x) => x.id)); await api("POST", "categories", { grp: f.grp, name: f.name, kind: f.kind, flex: f.flex }); await load(); const neu = S.base.cats.find((x) => !had.has(x.id)); if (amount && neu) await api("PUT", "budgets", { category_id: neu.id, amount }); }
     await load(); d.close(); await render(); }, c ? "Categoria salva." : "Categoria criada.") },
-    c ? null : [h("label", {}, "Grupo", h("input", { name: "grp", required: true, autocomplete: "off", list: "grupos" })), h("datalist", { id: "grupos" }, [...new Set(S.base.cats.map((x) => x.grp))].map((g) => h("option", { value: g })))],
-    field("Nome", { name: "name", value: c?.name || "" }), choice("Tipo", "kind", KINDS, c?.kind || "expense", (e) => only(e.target.value), "duo"), bud, flex,
+    field("Nome", { name: "name", value: c?.name || "" }),
+    h("label", {}, "Grupo", h("input", { name: "grp", required: true, autocomplete: "off", maxLength: 40, list: "grupos", value: c?.grp || "" })), h("datalist", { id: "grupos" }, [...new Set(S.base.cats.map((x) => x.grp))].map((g) => h("option", { value: g }))),
+    choice("Tipo", "kind", KINDS, c?.kind || "expense", (e) => only(e.target.value), "duo"), bud, flex,
     c ? h("label", { class: "switch" }, h("span", {}, "Usar esta categoria"), h("input", { type: "checkbox", name: "active", checked: !!c.active })) : null, h("button", { class: "primary wide" }, c ? "Salvar" : "Criar categoria")));
 }
 async function categorias() {
   const b = new Map(S.base.budgets.map((x) => [x.category_id, x.amount])), g = new Map(); for (const c of S.base.cats) g.set(c.grp, [...(g.get(c.grp) || []), c]);
   const dash = await api("GET", "dashboard?who=all"), now = dash.series[dash.month]?.cat || {}, withB = S.base.cats.filter((c) => b.get(c.id)), name = (l, v) => l.find((x) => x[0] === v)?.[1];
+  const spent = (l) => l.reduce((s, c) => s + (["expense", "income"].includes(c.kind) ? now[c.id] || 0 : 0), 0);
+  for (const [n, l] of g) g.set(n, l.sort((a, b) => b.active - a.active));
   const row = (c) => h("button", { class: "line" + (c.active ? "" : " off"), type: "button", disabled: !can(), onclick: () => editCategory(c, b.get(c.id)) }, h("span", { class: "grow" }, h("strong", {}, c.name), h("small", {}, !c.active ? "Desativada" : c.kind === "expense" ? name(FLEX, c.flex) : name(KINDS, c.kind))), c.kind === "expense" && b.get(c.id) ? h("span", { class: "amt" }, brl(b.get(c.id), 0), h("small", {}, "por mês")) : null, can() ? icon("next", 20) : null);
   return h("div", {}, head("Categorias e orçamento", can() ? h("button", { class: "primary", onclick: () => editCategory() }, "Nova categoria") : null), withB.length ? h("div", { class: "card stack" }, h("h3", {}, "Orçado e realizado em " + mName(dash.month)), bars(withB.map((c) => ({ name: c.name, v: now[c.id] || 0, ref: b.get(c.id), over: (now[c.id] || 0) > b.get(c.id) })))) : null,
-    h("p", { class: "mut gap" }, "Toque em uma categoria para mudar o nome, o tipo ou o orçamento."),
-    [...g].map(([n, l]) => h("details", { class: "fold" }, h("summary", {}, h("span", { class: "dot" }, icon(GICON[n] || "tag")), h("span", { class: "grow" }, h("strong", {}, n), h("small", {}, `${l.length} ${l.length === 1 ? "categoria" : "categorias"}`)), icon("next", 20)), h("div", { class: "lines" }, l.map(row)))));
+    h("p", { class: "mut gap" }, "Abra um grupo e toque em uma categoria para mudar o nome, o grupo ou o orçamento."),
+    [...g].map(([n, l]) => h("details", { class: "fold" }, h("summary", {}, h("span", { class: "dot" }, icon(GICON[n] || "tag")), h("span", { class: "grow" }, h("strong", {}, n), h("small", {}, l.filter((c) => c.active).map((c) => c.name).join(", "))), spent(l) ? h("span", { class: "amt" }, brl(spent(l), 0), h("small", {}, "em " + mName(dash.month))) : null, icon("next", 20)), h("div", { class: "lines" }, l.map(row)))));
 }
 
 // ---------- Contas e família ----------

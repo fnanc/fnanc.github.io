@@ -42,7 +42,8 @@ export async function readBudget(buf, { cats, me, members }) {
   const sheets = await readSheets(buf, (n) => MONTHS.includes(norm(n))), entries = Object.entries(sheets);
   if (!entries.length) throw new Error("Não encontrei as abas Jan, Fev, Mar… nesta planilha.");
   const byName = new Map(), byCode = new Map(cats.map((c) => [c.code, c]));
-  for (const c of cats) for (const n of [c.name, c.sheet_name]) if (n) byName.set(norm(c.grp) + "|" + norm(n), c);
+  // O nome original da planilha manda, mesmo que a categoria tenha mudado de nome ou de grupo no portal
+  const bySheet = new Map(); for (const c of cats) { byName.set(norm(c.grp) + "|" + norm(c.name), c); if (c.sheet_name && !bySheet.has(norm(c.sheet_name))) bySheet.set(norm(c.sheet_name), c); }
   const hasCard = entries.some(([, rows]) => rows.some((r) => r.includes("CC") || r.includes("PC"))), others = members.filter((m) => m.id !== me.id).map((m) => first(m.name));
   const months = [], notes = { fixedSalary: 0, odd: [], noDate: 0, bill: 0, help: 0 };
   for (const [sheet, rows] of entries) {
@@ -57,7 +58,7 @@ export async function readBudget(buf, { cats, me, members }) {
       // Algumas planilhas somam o saldo do mês anterior dentro do primeiro salário: aqui ele é separado
       if (start && code === "R1" && Math.abs(prev) > 0.005 && r.slice(vc + 2).some((x) => typeof x === "number" && Math.abs(x - val) < 0.005)) { val -= prev; notes.fixedSalary++; }
       start = false;
-      let c = byName.get(norm(r[cc - 2]) + "|" + norm(r[cc - 1])) || byCode.get(code);
+      let c = bySheet.get(norm(r[cc - 1])) || byName.get(norm(r[cc - 2]) + "|" + norm(r[cc - 1])) || byCode.get(code);
       if (c?.code === "F7" && !hasCard) { c = byCode.get("F11"); notes.bill++; } // sem compras do cartão na planilha, a fatura é o único registro do gasto
       if (c?.code === "F10" && others.some((o) => o && ` ${norm(desc)} `.includes(` ${o} `))) { c = byCode.get("X2"); notes.help++; }
       let sign = income ? 1 : -1; if (income && how === "DB") sign = -1; if (!income && (how === "DP" || how === "RD")) sign = 1;

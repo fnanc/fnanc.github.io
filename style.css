@@ -114,3 +114,4 @@ select.chip{padding-right:38px;background-position:right 12px center}.choice.duo
 .months .go{cursor:pointer}.months .go a{display:block;color:var(--mut);text-decoration:none;padding-left:28px}.months .go td:first-child{border-radius:12px 0 0 12px}.months .go td:last-child{border-radius:0 12px 12px 0}.months .nil{color:var(--mut);opacity:.5}
 .months .go:hover td,.months .go:focus-within td{background:var(--tint)}.months .go:hover a,.months .go:focus-within a{color:var(--ink)}
 @media (max-width:899px){.months .go a{padding-left:0}.months td:first-child,.months th:first-child{padding-left:0;min-width:128px;max-width:150px}}
+.fold>summary .grow{min-width:0}.fold>summary .grow small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fold>summary .amt{color:var(--ink);flex:none}
