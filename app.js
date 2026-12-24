@@ -69,7 +69,7 @@ async function render() {
     const link = (id, cur) => h("a", { href: "#/" + id, "aria-current": cur ? "page" : null }, icon(PAGES[id][2]), h("span", {}, PAGES[id][0]));
     app.replaceChildren(h("div", { class: "shell", "data-page": page }, h("nav", { class: "side", "aria-label": "Páginas" }, h("div", { class: "logo" }, h("img", { src: "icon.svg", alt: "", width: 36, height: 36 }), "Fnanc"), Object.keys(PAGES).filter((id) => id !== "mais").map((id) => link(id, id === page)), h("button", { class: "side-out", onclick: leave }, icon("out"), "Sair")),
       h("main", {}, el), h("nav", { class: "tabs", "aria-label": "Atalhos" }, TABS.map((id) => link(id, id === tab)))));
-    document.querySelector("meta[name=theme-color]").content = page === "inicio" ? "#a5122e" : matchMedia("(prefers-color-scheme:dark)").matches ? "#1f1e1c" : "#f7f6f2"; document.title = `${PAGES[page][0]} | Fnanc`;
+    document.querySelector("meta[name=theme-color]").content = page === "inicio" ? "#0b6b52" : matchMedia("(prefers-color-scheme:dark)").matches ? "#121715" : "#f5f7f6"; document.title = `${PAGES[page][0]} | Fnanc`;
   } catch (e) { if (n === seq && S.me) cover("Não deu para abrir", h("p", {}, e.message), h("button", { class: "google", onclick: render }, "Tentar de novo")); }
 }
 async function boot() { try { if (location.hash.startsWith("#/entrar?")) await arrive(); const r = await api("GET", "me"); if (!r.me) { store.set("t"); return enter(r.setup, r.ready); } S.me = r.me; S.family = r.family; await load(); await render(); } catch (e) { cover("Sem conexão", h("p", {}, e.message), h("button", { class: "google", onclick: boot }, "Tentar de novo")); } }
