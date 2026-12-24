@@ -92,3 +92,4 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:320px;
 .sheet{margin:auto;border-radius:22px}.cover{padding:48px 72px 72px}.cover h1{font-size:60px}.cover-body{max-width:640px}.google{width:auto;padding:0 40px}#toast{bottom:32px}}
 @media (max-width:899px){.list select{flex:1 1 100%}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.list.pos li{flex-wrap:nowrap}.list.pos b{white-space:nowrap}
