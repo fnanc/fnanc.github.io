@@ -1,4 +1,4 @@
-import { h, chart, bars, brl, mName, setHidden } from "./charts.js";
+import { h, chart, bars, brl, mName, setHidden, deltas } from "./charts.js";
 import { icon } from "./icons.js";
 import { API } from "./config.js";
 
@@ -127,7 +127,9 @@ async function analise() {
   const roll = win.map((m) => { const l = Array.from({ length: 12 }, (_, i) => addM(m, -i)); return l.some(before) ? null : tot(l, "spend") / 12; });
   const cats = S.base.cats.filter((c) => c.kind === "expense"), grp = new Map(); for (const c of cats) { const v = upto.reduce((s, m) => s + (get(m).cat[c.id] || 0), 0); if (v) grp.set(c.grp, (grp.get(c.grp) || 0) + v); }
   const un = upto.reduce((s, m) => s + (get(m).cat[""] || 0), 0); if (un) grp.set("Sem categoria", un);
-  return h("div", {}, head("Análise", whoSel()),
+  const old = query().get("v") === "historico", tabs = h("div", { class: "seg", role: "group", "aria-label": "Mostrar" }, [["", "Decidir"], ["?v=historico", "Histórico"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(old === !!v), onclick: () => (location.hash = "#/analise" + v) }, t)));
+  if (!old) return h("div", {}, head("Análise", whoSel()), tabs, decidir(d, get));
+  return h("div", {}, head("Análise", whoSel()), tabs,
     h("div", { class: "kpis" }, kpi("Gastos em " + mName(d.month), brl(cur.spend, 0), bt && S.who === "all" ? `orçamento de ${brl(bt, 0)}` : `receitas de ${brl(cur.income, 0)}`), kpi(`Gastos em ${y}`, brl(ys, 0), `até ${mName(lastM)}`), kpi(`Receitas em ${y}`, brl(yi, 0), `até ${mName(lastM)}`), kpi(`Resultado em ${y}`, brl(yi - ys, 0), yi - ys < 0 ? "gastou mais do que entrou" : "entrou mais do que gastou", yi - ys < 0 ? "bad" : "good")),
     h("div", { class: "stack" }, h("div", { class: "two" },
       chart({ title: `Acumulado de ${y} (YTD)`, labels: yms.map((m) => mName(m, false)), series: [{ name: "Gastos", cls: "c1", type: "line", v: [...cum(upto, "spend"), ...Array(12 - upto.length).fill(null)] }, { name: "Receitas", cls: "c3", type: "line", v: [...cum(upto, "income"), ...Array(12 - upto.length).fill(null)] }, ...(hasLast ? [{ name: `Gastos em ${y - 1}`, cls: "c0", type: "line", dash: true, v: cum(yms.map((m) => addM(m, -12)), "spend") }] : []), ...(bt && S.who === "all" ? [{ name: "Orçamento", cls: "c2", type: "line", dash: true, v: yms.map((_, i) => bt * (i + 1)) }] : [])] }),
@@ -135,6 +137,47 @@ async function analise() {
       h("div", { class: "row" }, h("strong", {}, "Janela móvel"), sel("win", [[12, "12 meses"], [24, "24 meses"], [36, "36 meses"]], S.win, (e) => { S.win = +e.target.value; render(); })),
       chart({ title: `Gastos e receitas, últimos ${S.win} meses`, note: win.length < S.win ? `Há ${win.length} ${win.length === 1 ? "mês" : "meses"} de histórico por enquanto. A janela se completa com o tempo.` : null, labels: win.map((m) => mName(m)), series: [{ name: "Gastos", cls: "c1", type: "bar", v: win.map((m) => get(m).spend) }, { name: "Receitas", cls: "c3", type: "bar", v: win.map((m) => get(m).income) }, ...(roll.filter((x) => x != null).length > 1 ? [{ name: "Média móvel de 12 meses (gastos)", cls: "c2", type: "line", v: roll }] : [])] }),
       monthTable(d, get)));
+}
+const avgOf = (l) => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : 0);
+function decidir(d, get) {
+  const fut = d.forecast.months.slice(1, 13), I = d.installments, next = fut.slice(0, 3), must = (m) => m.parts.fixed + m.parts.need + m.parts.inst, inc = avgOf(next.map((m) => m.income)), com = avgOf(next.map(must)), free = inc - com, left = avgOf(next.map((m) => m.income - m.spend)), pay = avgOf(next.map((m) => m.spend));
+  if (!d.forecast.basis) return h("p", { class: "none" }, "Os gráficos de decisão começam quando houver pelo menos um mês fechado.");
+  const closed = Object.keys(d.series).filter((m) => m < d.month && d.series[m].spend).sort(), lm = closed.at(-1), ref = closed.slice(-7, -1), exp = S.base.cats.filter((c) => c.kind === "expense");
+  const diff = exp.map((c) => { const v = get(lm).cat[c.id] || 0, avg = avgOf(ref.map((m) => get(m).cat[c.id] || 0)); return { id: c.id, name: c.name, v, avg, d: v - avg }; }).filter((x) => Math.abs(x.d) >= 3000), up = diff.filter((x) => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 5), down = diff.filter((x) => x.d < 0).sort((a, b) => a.d - b.d).slice(0, 3);
+  const days = d.cash > 0 && pay > 0 ? Math.round((d.cash / pay) * 30) : 0, end = Object.keys(I.byMonth).sort().at(-1);
+  return h("div", { class: "stack" },
+    h("div", { class: "kpis" }, kpi("Livre por mês", brl(free, 0), inc > 0 ? `${Math.round((com / inc) * 100)}% da renda já tem destino` : "sem renda prevista", free < 0 ? "bad" : ""), kpi("Sobra prevista por mês", brl(left, 0), "depois de todos os gastos de costume", left < 0 ? "bad" : "good"), kpi("Parcelas a vencer", brl(I.total, 0), end ? `até ${mName(end)}` : "nenhuma em aberto"), kpi("Reserva em conta", d.cash == null ? "–" : `${days} ${days === 1 ? "dia" : "dias"}`, d.cash == null ? "conecte o Belvo" : "de gastos cobertos pelo saldo", d.cash != null && days < 30 ? "bad" : "")),
+    chart({ title: "Para onde vai a renda", note: "Quando as barras passam da linha, falta dinheiro no mês. O que dá para cortar fica em cima.", labels: fut.map((m) => mName(m.month)), series: [{ name: "Fixos", cls: "c1", type: "stack", v: fut.map((m) => m.parts.fixed) }, { name: "Essenciais", cls: "c4", type: "stack", v: fut.map((m) => m.parts.need) }, { name: "Parcelas do cartão", cls: "c2", type: "stack", v: fut.map((m) => m.parts.inst) }, { name: "Dá para cortar", cls: "c0", type: "stack", v: fut.map((m) => m.parts.flex) }, { name: "Renda prevista", cls: "c3", type: "line", v: fut.map((m) => m.income) }] }),
+    h("div", { class: "two" }, canBuy(d), h("section", { class: "card stack" }, h("h3", {}, "Parcelas do cartão"), parcelList(I, d.month, 4))),
+    h("div", { class: "two" }, h("section", { class: "card stack" }, h("h3", {}, `O que mudou em ${mName(lm)}`), ref.length < 2 ? h("p", { class: "mut" }, "Precisa de três meses fechados para comparar.") : up.length + down.length ? [h("p", { class: "note tight" }, `Comparado à média dos ${ref.length} meses anteriores.`), deltas([...up, ...down], (r) => `#/lancamentos?cat=${r.id}&month=${lm}`)] : h("p", { class: "mut" }, "Nada fugiu do normal.")), cutter(d, get, closed.slice(-6), exp)));
+}
+// Quanto cai em cada fatura e quando termina
+function parcelList(I, month, max = 99) {
+  const ms = Object.keys(I.byMonth).sort(); if (!ms.length) return h("p", { class: "mut" }, "Nenhuma compra parcelada em aberto nos cartões conectados.");
+  const all = I.list.slice(0, max), hid = I.total - I.list.reduce((s, p) => s + p.rest, 0);
+  return [bars(ms.slice(0, 12).map((m) => ({ name: `Fatura de ${mName(m)}`, v: I.byMonth[m] }))), h("ul", { class: "list pos" }, all.map((p) => h("li", {}, h("div", { class: "grow" }, h("strong", {}, shortDesc(p.name)[0]), h("div", { class: "mut" }, `${p.left === 1 ? "falta 1 parcela" : `faltam ${p.left} parcelas`} de ${brl(p.amount)}, até ${mName(p.end)}`)), h("b", {}, brl(p.rest))))),
+    hid > 0 ? h("p", { class: "note tight" }, `Mais ${brl(hid, 0)} em contas que a família vê só como total.`) : null, I.list.length > max ? h("a", { class: "btn wide", href: "#/lancamentos?prev=1" }, `Ver as ${I.list.length} compras`) : null];
+}
+// Simulador: a compra cabe nos próximos meses?
+function canBuy(d) {
+  const val = h("input", { name: "v", inputMode: "decimal", autocomplete: "off", placeholder: "Ex.: 1.200,00", value: S.buy?.v || "", oninput: () => calc() }), n = sel("n", [1, 2, 3, 4, 5, 6, 8, 10, 12, 18, 24].map((x) => [x, x === 1 ? "À vista" : `${x} vezes`]), S.buy?.n || 1, () => calc()), out = h("div", { class: "verdict", "aria-live": "polite" });
+  function calc() {
+    S.buy = { v: val.value, n: +n.value }; let v = 0; try { v = val.value.trim() ? money(val.value) : 0; } catch { v = 0; } if (!(v > 0)) return out.replaceChildren(h("p", { class: "mut" }, "Digite o valor para ver o efeito na sobra dos próximos meses."));
+    const k = +n.value, part = v / k, fut = d.forecast.months.slice(1), hit = fut.slice(0, k), rest = hit.map((m) => m.income - m.spend - part), neg = rest.filter((x) => x < 0).length, was = hit.filter((m) => m.income < m.spend).length;
+    let c = d.cash == null ? null : d.forecast.months[0].cash, paid = 0, low = c, at = null, red0 = null, red1 = null; if (c != null) for (const [i, m] of fut.slice(0, 12).entries()) { if (i < k) paid += part; const x = m.cash - paid; if (low == null || x < low) { low = x; at = m.month; } if (m.cash < 0 && !red0) red0 = m.month; if (x < 0 && !red1) red1 = m.month; }
+    const goal = d.goals.filter((g) => g.need > 0).length, st = red1 || (c == null && neg) ? ["bad", "Não cabe agora"] : neg ? ["warn", "Aperta"] : ["good", "Cabe"];
+    const why = red1 ? (red0 && red0 <= red1 ? `Mesmo sem esta compra, a projeção já deixa a conta negativa em ${mName(red0)}. Ela aumenta o buraco.` : `A conta ficaria negativa em ${mName(red1)}.`) : neg ? `Em ${neg} ${neg === 1 ? "mês" : "meses"} o gasto passa da renda${was ? ` (${was === neg ? "já passaria" : `${was} já passaria${was === 1 ? "" : "m"}`} sem ela)` : ""}, e o saldo cobre a diferença.` : "Todos os meses da compra continuam com sobra.";
+    out.replaceChildren(h("p", { class: st[0] }, h("strong", {}, st[1])), h("p", {}, why), h("ul", { class: "list pos" }, h("li", {}, h("span", { class: "grow" }, "Peso por mês"), h("b", {}, brl(part))), h("li", {}, h("span", { class: "grow" }, `Menor sobra ${k > 1 ? `nos ${k} meses` : `em ${mName(hit[0].month)}`}`), h("b", { class: Math.min(...rest) < 0 ? "bad" : "" }, brl(Math.min(...rest), 0))), low != null && at ? h("li", {}, h("span", { class: "grow" }, `Menor saldo, em ${mName(at)}`), h("b", { class: low < 0 ? "bad" : "" }, brl(low, 0))) : null), goal ? h("p", { class: "note tight" }, "Não inclui o que você quer guardar para os objetivos.") : "");
+  }
+  calc(); return h("section", { class: "card stack" }, h("h3", {}, "Posso comprar?"), h("div", { class: "row" }, h("label", {}, "Valor total (R$)", val), h("label", {}, "Pagamento", n)), out);
+}
+// Onde o corte rende mais
+function cutter(d, get, ms, exp) {
+  const box = h("div", { class: "stack" }), rows = exp.filter((c) => c.flex === "cortavel").map((c) => ({ name: c.name, avg: avgOf(ms.map((m) => get(m).cat[c.id] || 0)) })).filter((x) => x.avg >= 1000).sort((a, b) => b.avg - a.avg).slice(0, 7), need = Math.max(0, ...d.goals.map((g) => g.short / g.left));
+  const draw = () => { const p = S.cut || 20, tot = rows.reduce((s, r) => s + r.avg, 0) * p / 100; box.replaceChildren(h("h3", {}, "Onde cortar rende mais"), h("div", { class: "seg four", role: "group", "aria-label": "Tamanho do corte" }, [10, 20, 30, 50].map((x) => h("button", { type: "button", "aria-pressed": String(x === p), onclick: () => { S.cut = x; draw(); } }, x + "%"))),
+    h("p", {}, "Cortar ", h("strong", {}, p + "%"), " destes gastos libera ", h("strong", {}, brl(tot, 0) + " por mês"), `, ou ${brl(tot * 12, 0)} em um ano.`, need > 0 ? ` Isso cobre ${Math.min(100, Math.round((tot / need) * 100))}% do que falta por mês para os objetivos.` : ""), h("p", { class: "note tight" }, `Economia em 12 meses, pela média de ${ms.length} ${ms.length === 1 ? "mês" : "meses"}.`), bars(rows.map((r) => ({ name: r.name, v: r.avg * p / 100 * 12 })))); };
+  if (!rows.length) return h("section", { class: "card stack" }, h("h3", {}, "Onde cortar rende mais"), h("p", { class: "mut" }, "Nenhum gasto marcado como “dá para cortar” ainda."));
+  draw(); return h("section", { class: "card" }, box);
 }
 const kpi = (l, v, s, c) => h("div", { class: "kpi" }, h("span", {}, l), h("strong", { class: c || "" }, v), h("small", {}, s));
 function monthTable(d, get) {
@@ -156,9 +199,19 @@ function shortDesc(d) {
   return rest.length > 1 ? [nice(rest), kind] : [kind || nice(d), ""];
 }
 const dayName = (d) => { const t = new Date(d + "T12:00:00"), now = new Date(), y = new Date(now - 864e5), same = (a) => a.toDateString() === t.toDateString(); return same(now) ? "Hoje" : same(y) ? "Ontem" : t.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", ...(t.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) }); };
+// Parcelas que ainda vão cair, por fatura
+async function previstos(p) {
+  const d = await api("GET", "dashboard?who=" + S.who), I = d.installments, by = new Map(); for (const x of I.list) for (let i = 0; i < x.left; i++) { const m = addM(x.start, i); by.set(m, [...(by.get(m) || []), [x, x.k + 1 + i]]); }
+  const catOf = (x) => S.base.cats.find((c) => c.id === x.category_id), nav = (v) => { p.delete("prev"); p.delete("review"); if (v === "1") p.set("review", "1"); location.hash = "#/lancamentos?" + p; };
+  return h("div", {}, head("Extrato", whoSel()), h("div", { class: "seg", role: "group", "aria-label": "Mostrar", "data-n": 3 }, [["", "Todos"], ["1", "Sem categoria"], ["prev", "Previstos"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(v === "prev"), onclick: () => v !== "prev" && nav(v) }, t))),
+    h("p", { class: "note gap" }, I.total ? `${brl(I.total)} em parcelas do cartão que ainda vão cair. O mês é o do vencimento da fatura.` : "Nenhuma compra parcelada em aberto nos cartões conectados."),
+    [...by].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([m, l]) => h("section", { class: "day" }, h("h2", { class: "split" }, h("span", {}, "Fatura de " + mName(m)), h("b", {}, brl(I.byMonth[m]))), h("div", { class: "card flush" }, h("div", { class: "lines" }, l.sort((a, b) => b[0].amount - a[0].amount).map(([x, k]) => { const c = catOf(x); return h("div", { class: "line soft" }, h("span", { class: "dot" + (c ? "" : " todo") }, icon(c ? GICON[c.grp] || "tag" : "help")), h("span", { class: "grow" }, h("strong", {}, shortDesc(x.name)[0]), h("small", {}, `Parcela ${k} de ${x.n}, ${c ? c.name.toLowerCase() : "sem categoria"}`)), h("span", { class: "amt" }, brl(x.amount))); }))))),
+    I.total ? h("p", { class: "note gap" }, "Compras quitadas antes ou canceladas somem daqui quando a fatura seguinte fecha.") : null);
+}
 async function lancamentos() {
   const p = query(), go = (k, v) => { v ? p.set(k, v) : p.delete(k); if (k !== "page") p.delete("page"); location.hash = "#/lancamentos?" + p; };
   if (S.who !== "all") p.set("who", S.who); else p.delete("who");
+  const prev = p.get("prev") === "1"; if (prev) return previstos(p);
   const d = await api("GET", "tx?" + p), m0 = new Date().toISOString().slice(0, 7), page = +p.get("page") || 0, catOf = (t) => S.base.cats.find((c) => c.id === t.category_id);
   const edit = (t) => {
     const c = catOf(t), pick = catSelect(t.category_id, null, { label: "Categoria" }), all = h("input", { type: "checkbox", name: "all", checked: true });
@@ -169,7 +222,7 @@ async function lancamentos() {
   const paySel = sel("", [["", "Pagamento"], ["pix", "Pix"], ["card", cards.length > 1 ? "Cartões" : "Cartão"], ...(cards.length > 1 ? cards.map((a) => [a.id, accName(a)]) : []), ["other", "Débito e outros"]], p.get("pay") || "", (e) => go("pay", e.target.value)); paySel.setAttribute("aria-label", "Forma de pagamento"); if (!paySel.value) paySel.value = "";
   const days = new Map(); for (const t of d.rows) days.set(t.date, [...(days.get(t.date) || []), t]);
   return h("div", {}, head("Extrato", whoSel()), h("form", { class: "find", role: "search", onsubmit: (e) => { e.preventDefault(); go("q", fv(e.target).q); } }, icon("search", 20), h("input", { name: "q", type: "search", placeholder: "Buscar", "aria-label": "Buscar no extrato", value: p.get("q") || "" })),
-    h("div", { class: "seg", role: "group", "aria-label": "Mostrar" }, [["", "Todos"], ["1", "Sem categoria"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String((p.get("review") || "") === v), onclick: () => go("review", v) }, t))),
+    h("div", { class: "seg", role: "group", "aria-label": "Mostrar", "data-n": 3 }, [["", "Todos"], ["1", "Sem categoria"], ["prev", "Previstos"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String((prev ? "prev" : p.get("review") || "") === v), onclick: () => { p.delete("prev"); p.delete("review"); go(v === "prev" ? "prev" : "review", v && "1"); } }, t))),
     h("div", { class: "filters" }, paySel, sel("", [["", "Todos os meses"], ...Array.from({ length: 49 }, (_, i) => addM(m0, 2 - i)).map((m) => [m, mName(m)])], p.get("month") || "", (e) => go("month", e.target.value)), catSelect(p.get("cat"), (x) => go("cat", x.target.value), { empty: "Categorias", label: "Categoria" })),
     d.rows.length ? [...days].map(([day, l]) => h("section", { class: "day" }, h("h2", {}, dayName(day)), h("div", { class: "card flush" }, h("div", { class: "lines" }, l.map((t) => { const c = catOf(t), [name, k0] = shortDesc(t.description), kind = t.acc_type === "credit" ? "Cartão" : k0; return h("button", { class: "line", type: "button", onclick: () => edit(t) }, h("span", { class: "dot" + (c ? "" : " todo") }, icon(c ? GICON[c.grp] || "tag" : "help")), h("span", { class: "grow" }, h("strong", {}, name), h("small", {}, c ? c.name : h("span", { class: "warn" }, "Sem categoria"), kind ? ", " + kind[0].toLowerCase() + kind.slice(1).replace("qR", "QR") : "")), h("span", { class: "amt " + (t.amount > 0 ? "good" : "") }, (t.amount > 0 ? "+ " : "") + brl(Math.abs(t.amount)))); }))))) : h("p", { class: "none" }, "Nada encontrado com esses filtros."),
     h("div", { class: "row pager" }, page ? h("button", { onclick: () => go("page", String(page - 1)) }, "Mais recentes") : null, d.more ? h("button", { onclick: () => go("page", String(page + 1)) }, "Mais antigos") : null), h("p", { class: "note" }, "Contas em “só totais” entram nas somas, mas não aparecem aqui para os outros."));
@@ -213,7 +266,7 @@ async function projecao() {
     h("h2", {}, "O que vai mudar"), h("p", { class: "mut" }, "Registre viagens, 13º, bônus ou uma conta que muda de valor. A projeção usa isso no lugar da média."),
     h("div", { class: "card" }, S.base.plans.length ? h("ul", { class: "list" }, S.base.plans.map((p) => h("li", {}, h("div", { class: "grow" }, h("strong", {}, p.name), h("div", { class: "mut" }, `${modes[p.mode]}, ${p.mode === "once" ? "em" : "a partir de"} ${mName(p.start)}${p.until ? " até " + mName(p.until) : ""}`)), h("span", { class: p.direction === "in" ? "good" : "" }, (p.mode === "set" ? "" : p.direction === "in" ? "+" : "−") + brl(p.amount, 0)), can() ? h("button", { class: "danger", onclick: act(async () => { await api("DELETE", "plans/" + p.id); await load(); await render(); }) }, "Apagar") : null))) : h("p", {}, "Nada registrado."),
       can() ? h("details", {}, h("summary", {}, "Adicionar mudança"), h("form", { class: "stack", onsubmit: act(async (e) => { const f = fv(e.target); await api("POST", "plans", { name: f.name, mode: f.mode, direction: f.direction, amount: money(f.amount), category_id: f.mode === "set" ? f.category_id : null, start: f.start, until: f.until || null }); await load(); await render(); }, "Projeção atualizada.") }, h("div", { class: "row" }, field("O que é", { name: "name" }), select("Como entra", "mode", Object.entries(modes)), select("Tipo", "direction", [["out", "Gasto"], ["in", "Receita"]]), field("Valor (R$)", { name: "amount", inputMode: "decimal" })), h("label", {}, "Categoria (só para “novo valor da categoria”)", catSelect("", null, { kinds: ["expense", "income"] })), monthInput("Mês ou início", "start", addM(d.month, 1)), monthInput("Fim (opcional)", "until", "", false), h("div", {}, h("button", { class: "primary" }, "Adicionar")))) : null),
-    h("details", {}, h("summary", {}, "Como a projeção é calculada"), h("p", {}, "Gastos fixos usam a mediana dos 3 últimos meses. Os outros usam a média dos últimos 12 meses fechados. Salário usa a mediana de 6 meses. 13º e férias se repetem no mesmo mês do ano anterior. Outras receitas não são previstas sozinhas: registre acima. Transferências entre vocês e pagamento de fatura não contam.")));
+    h("details", {}, h("summary", {}, "Como a projeção é calculada"), h("p", {}, "Gastos fixos usam a mediana dos 3 últimos meses. Os outros usam a média dos últimos 12 meses fechados. Salário usa a mediana de 6 meses. 13º e férias se repetem no mesmo mês do ano anterior. Outras receitas não são previstas sozinhas: registre acima. Parcelas do cartão já fazem parte da média da categoria e só aumentam a previsão nos meses em que passam dela. Transferências entre vocês e pagamento de fatura não contam.")));
 }
 
 // ---------- Categorias e orçamento ----------
