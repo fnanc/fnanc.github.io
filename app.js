@@ -79,6 +79,27 @@ addEventListener("hashchange", () => { scrollTo(0, 0); render(); });
 // Folha que sobe na parte de baixo da tela
 function sheet(title, ...k) { const d = h("dialog", { class: "sheet", "aria-label": title }, h("div", { class: "sheet-head" }, h("h2", {}, title), h("button", { class: "round", type: "button", "aria-label": "Fechar", onclick: () => d.close() }, icon("x"))), k); d.addEventListener("close", () => d.remove()); d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); document.body.append(d); d.showModal(); return d; }
 
+// Busca de categoria: digita um pedaço do nome ou do grupo, sem acento; setas e Enter escolhem, Enter de novo salva
+const bare = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const findCats = (cats, q) => { const w = bare(q).split(/\s+/).filter(Boolean), rank = (c) => { const n = bare(c.name); return n.startsWith(w[0]) ? 0 : n.split(/[^a-z0-9]+/).some((x) => x.startsWith(w[0])) ? 1 : n.includes(w[0]) ? 2 : 3; }; return w.length ? cats.filter((c) => w.every((x) => bare(c.name + " " + c.grp).includes(x))).map((c, i) => [rank(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]) : cats; };
+function catPicker(value, onPick) {
+  const cats = [...catGroups().values()].flat(), cur = () => S.base.cats.find((c) => c.id === box.value), list = h("div", { class: "opts", role: "listbox", id: "cat-list", "aria-label": "Categorias" }), inp = h("input", { type: "text", autocomplete: "off", role: "combobox", enterKeyHint: "done", placeholder: "Digite para buscar" });
+  let rows = [], at = -1; for (const [k, v] of [["aria-label", "Categoria"], ["aria-controls", "cat-list"], ["aria-expanded", "true"], ["aria-autocomplete", "list"], ["autocapitalize", "none"], ["spellcheck", "false"]]) inp.setAttribute(k, v);
+  const mark = (i, scroll = true) => { rows[at]?.classList.remove("at"); at = i; const r = rows[at]; if (r) { r.classList.add("at"); inp.setAttribute("aria-activedescendant", r.id); if (scroll) r.scrollIntoView({ block: "nearest" }); } else inp.removeAttribute("aria-activedescendant"); };
+  const choose = (id) => { box.value = id; inp.value = cur()?.name || ""; draw(""); onPick(); };
+  const draw = (q) => {
+    const hit = findCats(cats, q), kids = []; rows = []; let grp = null;
+    const opt = (id, name, sub) => { const r = h("div", { class: "opt", role: "option", id: "cat-o" + rows.length, onclick: () => choose(id) }, h("span", {}, name), sub ? h("small", {}, sub) : null); r.setAttribute("aria-selected", String(id === box.value)); rows.push(r); kids.push(r); };
+    if (!q && value) opt("", "Sem categoria"); for (const c of hit) { if (!q && c.grp !== grp) kids.push(h("div", { class: "opt-g", role: "presentation" }, (grp = c.grp))); opt(c.id, c.name, q ? c.grp : null); }
+    if (!hit.length) kids.push(h("p", { class: "note" }, "Nenhuma categoria com esse nome.")); list.replaceChildren(...kids); list.scrollTop = 0; at = -1;
+    if (q) mark(hit.length ? 0 : -1); else { const i = rows.findIndex((r) => r.getAttribute("aria-selected") === "true"); if (i >= 0) mark(i, false); }
+  };
+  const box = h("div", { class: "picker" }, inp, list); box.value = value || ""; inp.value = cur()?.name || "";
+  inp.addEventListener("focus", () => inp.select()); inp.addEventListener("input", () => { box.value = ""; draw(inp.value.trim()); if (!inp.value.trim()) box.value = value || ""; });
+  inp.addEventListener("keydown", (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (rows.length) mark((at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length); } else if (e.key === "Enter") { e.preventDefault(); rows[at]?.click(); } });
+  draw(""); box.start = () => { rows[at]?.scrollIntoView({ block: "center" }); if (matchMedia("(hover: hover)").matches) inp.focus(); }; box.typed = () => inp.value.trim() && inp.value.trim() !== cur()?.name; return box;
+}
+
 // ---------- Mais ----------
 async function mais() {
   const row = (id, sub) => h("a", { class: "line", href: "#/" + id }, h("span", { class: "dot" }, icon(PAGES[id][2])), h("span", { class: "grow" }, h("strong", {}, PAGES[id][0]), h("small", {}, sub)), icon("next", 20));
@@ -240,9 +261,9 @@ async function lancamentos() {
   const prev = p.get("prev") === "1"; if (prev) return previstos(p);
   const d = await api("GET", "tx?" + p), m0 = new Date().toISOString().slice(0, 7), page = +p.get("page") || 0, catOf = (t) => S.base.cats.find((c) => c.id === t.category_id);
   const edit = (t) => {
-    const c = catOf(t), pick = catSelect(t.category_id, null, { label: "Categoria" }), all = h("input", { type: "checkbox", name: "all", checked: true });
+    const c = catOf(t), save = h("button", { class: "primary wide" }, "Salvar categoria"), pick = catPicker(t.category_id, () => save.focus()), all = h("input", { type: "checkbox", name: "all" });
     const w = sheet(shortDesc(t.description)[0], h("p", { class: "mut full" }, t.description), h("p", { class: "big " + (t.amount > 0 ? "good" : "") }, brl(t.amount)), h("p", { class: "mut" }, `${dayName(t.date).replace(/^./, (x) => x.toUpperCase())}, ${t.account} de ${whoName(t.member_id)}. Conta em ${mName(t.month)}.`),
-      can() ? h("form", { class: "stack", onsubmit: act(async (e) => { const id = pick.value, r = await api("PATCH", "tx/" + t.id, { category_id: id, all: !!id && all.checked }); w.close(); toast(!id ? "Categoria removida." : r.changed > 1 ? `Categoria salva em ${r.changed} lançamentos.` : "Categoria salva."); await render(); }) }, h("label", {}, "Categoria", pick), h("label", { class: "check" }, all, "Usar em todos os iguais, inclusive os próximos"), h("button", { class: "primary wide" }, "Salvar categoria")) : h("p", {}, c?.name || "Sem categoria"));
+      can() ? h("form", { class: "stack", onsubmit: act(async (e) => { if (pick.typed()) throw new Error("Escolha uma categoria da lista."); const id = pick.value, r = await api("PATCH", "tx/" + t.id, { category_id: id, all: !!id && all.checked }); w.close(); toast(!id ? "Categoria removida." : r.changed > 1 ? `Categoria salva em ${r.changed} lançamentos.` : "Categoria salva."); await render(); }) }, pick, h("label", { class: "check" }, all, "Usar em todos os iguais, inclusive os próximos"), save) : h("p", {}, c?.name || "Sem categoria")); if (can()) pick.start();
   };
   const cards = S.base.accounts.filter((a) => a.type === "credit" && (S.who === "all" || a.member_id === S.who) && (a.member_id === S.me.id || a.visibility === "full"));
   const paySel = sel("", [["", "Pagamento"], ["pix", "Pix"], ["card", cards.length > 1 ? "Cartões" : "Cartão"], ...(cards.length > 1 ? cards.map((a) => [a.id, accName(a)]) : []), ["other", "Débito e outros"]], p.get("pay") || "", (e) => go("pay", e.target.value)); paySel.setAttribute("aria-label", "Forma de pagamento"); if (!paySel.value) paySel.value = "";

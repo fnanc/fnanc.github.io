@@ -123,3 +123,8 @@ option{padding:10px 12px;border-radius:8px;min-height:40px;align-items:center;ba
 .slide { display: block; } .slide span { display: flex; justify-content: space-between; } .slide output { font-weight: 700; font-variant-numeric: tabular-nums; } .slide input { width: 100%; min-height: 40px; padding: 0; border: 0; background: none; accent-color: #0b6b52; }
 .crisis th:first-child { text-align: left; font-weight: 500; white-space: normal; } .crisis .sec th { padding-top: 16px; font-weight: 700; }
 .crisis { margin-bottom: 14px; }
+
+.opts { margin-top: 8px; max-height: min(38vh, 320px); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+.opt { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border-radius: 8px; cursor: pointer; font-weight: 500; }
+.opt small { color: var(--mut); text-align: right; } .opt.at, .opt:hover { background: var(--tint); } .opt[aria-selected=true] { color: var(--link); font-weight: 700; }
+.opt-g { padding: 12px 12px 4px; font-size: 13px; font-weight: 700; color: var(--mut); } .opts .note { padding: 8px 12px; margin: 0; }
