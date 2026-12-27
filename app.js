@@ -14,7 +14,7 @@ S.hide = store.get("hide") === "1"; setHidden(S.hide);
 async function api(method, path, body) {
   const t = store.get("t"), head = { ...(t ? { Authorization: "Bearer " + t } : {}), ...(method === "GET" ? {} : { "Content-Type": "application/json" }) };
   let r; try { r = await fetch(API + "/api/" + path, { method, headers: head, credentials: "omit", ...(method === "GET" ? {} : { body: JSON.stringify(body || {}) }) }); } catch { throw new Error("Sem conexão. Confira a internet e tente de novo."); }
-  const d = await r.json().catch(() => ({})); if (!r.ok) { if (r.status === 401 && S.me) { S.me = null; store.set("t"); render(); } throw new Error(d.error || "Algo falhou. Tente de novo."); } return d;
+  const d = await r.json().catch(() => ({})); if (!r.ok) { if (r.status === 401 && S.me) { S.me = null; store.set("t"); render(); } throw Object.assign(new Error(d.error || "Algo falhou. Tente de novo."), { status: r.status }); } return d;
 }
 const act = (fn, okMsg) => async (e) => { e?.preventDefault?.(); const b = e?.submitter || e?.currentTarget; if (b && "disabled" in b) b.disabled = true; try { await fn(e); if (okMsg) toast(okMsg); } catch (x) { toast(x.message); } finally { if (b && "disabled" in b) b.disabled = false; } };
 const money = (v) => { const t = String(v).trim().replace(/[R$\s]/g, ""), n = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : /^\-?\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "") : t); if (!t || !Number.isFinite(n)) throw new Error("Escreva o valor assim: 1.250,00"); return Math.round(n * 100); };
@@ -332,12 +332,12 @@ async function runSync() {
     let st = null; try { st = JSON.parse(store.get("sync")); } catch {} if (!st || st.by !== S.me.id || Date.now() - st.at > 6 * 3600e3) st = { by: S.me.id, to: null, cursor: null, n: 0 };
     for (let i = 0, bad = 0; i < 80; i++) {
       store.set("sync", JSON.stringify({ ...st, at: Date.now() })); show(`Sincronizando… ${st.n} lançamentos até agora`);
-      let r; try { r = await api("POST", "belvo/sync", { to: st.to, cursor: st.cursor }); bad = 0; } catch (e) { if (!S.me || /venceu|Conecte/.test(e.message) || ++bad > 4) throw e; show("A conexão falhou. Tentando de novo…"); await new Promise((ok) => setTimeout(ok, bad * 2000)); continue; }
+      let r; try { r = await api("POST", "belvo/sync", { to: st.to, cursor: st.cursor }); bad = 0; } catch (e) { if (e.status === 422) { store.set("sync"); await load(); await render(); } if (!S.me || e.status === 422 || /venceu|Conecte/.test(e.message) || ++bad > 4) throw e; show("A conexão falhou. Tentando de novo…"); await new Promise((ok) => setTimeout(ok, bad * 2000)); continue; }
       st = { ...st, to: r.to, cursor: r.next, n: st.n + r.saved }; if (r.next) continue;
       store.set("sync"); show(""); toast(`Tudo em dia: ${st.n} lançamentos sincronizados.`); await load(); if (!document.querySelector("dialog[open]")) await render(); return;
     }
     throw new Error("A sincronização demorou demais. Abra Contas e família para continuar.");
-  } catch (e) { show(""); paintSync("A sincronização parou antes do fim. Ela continua de onde parou quando você reabrir o portal."); throw e; } finally { syncing = false; }
+  } catch (e) { show(""); if (e.status !== 422) paintSync("A sincronização parou antes do fim. Ela continua de onde parou quando você reabrir o portal."); throw e; } finally { syncing = false; }
 }
 const resumeSync = () => { if (S.me && store.get("sync") && can()) runSync().catch((e) => toast(e.message)); };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) resumeSync(); });
