@@ -128,3 +128,6 @@ option{padding:10px 12px;border-radius:8px;min-height:40px;align-items:center;ba
 .opt { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border-radius: 8px; cursor: pointer; font-weight: 500; }
 .opt small { color: var(--mut); text-align: right; } .opt.at, .opt:hover { background: var(--tint); } .opt[aria-selected=true] { color: var(--link); font-weight: 700; }
 .opt-g { padding: 12px 12px 4px; font-size: 13px; font-weight: 700; color: var(--mut); } .opts .note { padding: 8px 12px; margin: 0; }
+
+.lbl { margin: 0 0 6px; font-size: 14px; color: var(--mut); }
+@media (max-width: 899px) { .opts { max-height: 26vh; } }
