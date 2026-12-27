@@ -235,7 +235,7 @@ function monthTable(d, get) {
 }
 
 // ---------- Extrato ----------
-const GICON = { Receitas: "money", Casa: "house", "Contas do mês": "bolt", Mercado: "cart", "Comer fora": "food", Transporte: "car", "Saúde": "heart", Esporte: "gym", Igreja: "church", "Educação": "book", Compras: "bag", Lazer: "ticket", Viagens: "plane", "Dívidas e taxas": "fee", Investimentos: "piggy", "Transferências": "swap", Receita: "money", "Alimentação": "food", Moradia: "house", Pessoais: "person", "Serviços Financeiros": "fee" };
+const GICON = { Receitas: "money", Casa: "house", "Contas do mês": "bolt", Mercado: "cart", "Comer fora": "food", Transporte: "car", "Saúde": "heart", Esporte: "gym", Igreja: "church", "Educação": "book", Trabalho: "work", Compras: "bag", Lazer: "ticket", Viagens: "plane", "Dívidas e taxas": "fee", Investimentos: "piggy", "Transferências": "swap", Receita: "money", "Alimentação": "food", Moradia: "house", Pessoais: "person", "Serviços Financeiros": "fee" };
 // Título curto para a lista: tira "PIX QR CODE DINAMICO - DES:" e deixa só o nome. O texto completo aparece ao tocar.
 const nice = (t) => { const l = t.replace(/[^A-Za-zÀ-ú]/g, ""), up = l.length > 3 && l === l.toUpperCase(); return !up ? t : t.toLowerCase().replace(/(^|[\s(\-/&.])([a-zà-ú])/g, (_, a, b) => a + b.toUpperCase()).replace(/ (Da|De|Do|Das|Dos|E|Em|Para|Com)(?= )/g, (x) => x.toLowerCase()).replace(/\b(Ltda|Sa|Me)\b\.?$/, "").trim(); };
 function shortDesc(d) {
