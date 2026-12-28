@@ -9,10 +9,15 @@ async function unzip(buf) {
     const m = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true), n = v.getUint16(p + 28, true), o = v.getUint32(p + 42, true);
     files.set(dec.decode(new Uint8Array(buf, p + 46, n)), { m, size, o }); p += 46 + n + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
   }
+  let total = 0; // soma de todas as abas
   return async (name) => {
     const f = files.get(name); if (!f) return null;
     const d = new Uint8Array(buf, f.o + 30 + v.getUint16(f.o + 26, true) + v.getUint16(f.o + 28, true), f.size);
-    return f.m ? new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text() : dec.decode(d);
+    if (!f.m) return dec.decode(d);
+    // Um arquivo pequeno pode virar gigabytes ao abrir: conta os bytes e para no limite
+    const parts = [], r = new Blob([d]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+    for (let c; !(c = await r.read()).done; ) { total += c.value.byteLength; if (total > 60e6) { await r.cancel(); throw new Error("Esta planilha é grande demais."); } parts.push(c.value); }
+    return new Blob(parts).text();
   };
 }
 const xml = (s) => new DOMParser().parseFromString(s, "application/xml");
@@ -20,14 +25,15 @@ const tags = (n, t) => [...n.getElementsByTagNameNS("*", t)];
 const colOf = (r) => [...r.replace(/\d/g, "")].reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0);
 
 export async function readSheets(buf, wanted) {
+  if (buf.byteLength > 15e6) throw new Error("Esta planilha é grande demais.");
   const read = await unzip(buf), wb = xml(await read("xl/workbook.xml")), rels = new Map(tags(xml(await read("xl/_rels/workbook.xml.rels")), "Relationship").map((r) => [r.getAttribute("Id"), r.getAttribute("Target")]));
   const ss = await read("xl/sharedStrings.xml"), strings = ss ? tags(xml(ss), "si").map((s) => tags(s, "t").filter((t) => t.parentNode.localName !== "rPh").map((t) => t.textContent).join("")) : [];
-  const out = {};
+  const out = {}; if (tags(wb, "sheet").length > 100) throw new Error("Esta planilha é grande demais.");
   for (const s of tags(wb, "sheet")) {
     const name = s.getAttribute("name"); if (!wanted(name)) continue;
     const id = s.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id") || s.getAttribute("r:id"), t = rels.get(id);
     const doc = xml(await read(t.startsWith("/") ? t.slice(1) : "xl/" + t));
-    out[name] = tags(doc, "row").map((r) => { const row = []; for (const c of tags(r, "c")) { const x = tags(c, "v")[0]?.textContent, ty = c.getAttribute("t"); const val = ty === "s" ? strings[+x] : ty === "inlineStr" ? tags(c, "t").map((q) => q.textContent).join("") : x == null || ty === "e" ? null : ty === "str" ? x : Number(x); if (val != null && val !== "") row[colOf(c.getAttribute("r"))] = val; } return row; });
+    out[name] = tags(doc, "row").map((r) => { const row = []; for (const c of tags(r, "c")) { const x = tags(c, "v")[0]?.textContent, ty = c.getAttribute("t"); const val = ty === "s" ? strings[+x] : ty === "inlineStr" ? tags(c, "t").map((q) => q.textContent).join("") : x == null || ty === "e" ? null : ty === "str" ? x : Number(x); if (val != null && val !== "" && colOf(c.getAttribute("r")) <= 500) row[colOf(c.getAttribute("r"))] = val; } return row; });
   }
   return out;
 }

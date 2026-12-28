@@ -131,3 +131,7 @@ option{padding:10px 12px;border-radius:8px;min-height:40px;align-items:center;ba
 
 .lbl { margin: 0 0 6px; font-size: 14px; color: var(--mut); }
 @media (max-width: 899px) { .opts { max-height: 26vh; } }
+
+.banks { list-style: none; margin: 0; padding: 0; } .banks li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+
+.mini>span>span:first-child{min-width:0;flex:1;white-space:normal;overflow:visible} .mini .own{margin:6px 0 0;font-size:13px;font-weight:700;color:var(--ink)} .mini{min-width:0;grid-template-columns:minmax(0,1fr)} .mini>span{align-items:flex-end}
