@@ -363,8 +363,10 @@ async function runSync(days = 365, quiet = false) {
     for (let i = 0, bad = 0; i < 80; i++) {
       store.set("sync", JSON.stringify({ ...st, at: Date.now() })); show(st.quiet ? "Atualizando…" : `Sincronizando… ${st.n} lançamentos até agora`);
       let r; try { r = await api("POST", "belvo/sync", { to: st.to, cursor: st.cursor, days: st.days }); bad = 0; } catch (e) { if (e.status === 422) { store.set("sync"); await load(); await render(); } if (!S.me || e.status === 422 || /venceu|Conecte/.test(e.message) || ++bad > 4) throw e; show("A conexão falhou. Tentando de novo…"); await new Promise((ok) => setTimeout(ok, bad * 2000)); continue; }
-      st = { ...st, to: r.to, cursor: r.next, n: st.n + r.saved }; if (r.next) continue;
-      store.set("sync"); show(""); if (!st.quiet) toast(`Tudo em dia: ${st.n} lançamentos sincronizados.`); await load(); if (!document.querySelector("dialog[open]") && !(st.quiet && document.activeElement?.matches("input, select, textarea"))) await render(); return;
+      const first = !st.cursor; st = { ...st, to: r.to, cursor: r.next, n: st.n + r.saved };
+      const paint = async (busy) => { await load(); if (!document.querySelector("dialog[open]") && !(busy && document.activeElement?.matches("input, select, textarea"))) await render(); };
+      if (r.next) { if (first && !location.hash.startsWith("#/contas")) { store.set("sync", JSON.stringify({ ...st, at: Date.now() })); await paint(true).catch(() => {}); } continue; } // os saldos chegam no primeiro passo: mostra já, sem esperar os lançamentos
+      store.set("sync"); show(""); if (!st.quiet) toast(`Tudo em dia: ${st.n} lançamentos sincronizados.`); await paint(st.quiet); return;
     }
     throw new Error("A sincronização demorou demais. Abra Contas e família para continuar.");
   } catch (e) { show(""); if (e.status !== 422) paintSync("A sincronização parou antes do fim. Ela continua de onde parou quando você reabrir o portal."); throw e; } finally { syncing = false; }
