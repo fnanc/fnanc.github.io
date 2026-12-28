@@ -355,27 +355,33 @@ async function categorias() {
 // ---------- Contas e família ----------
 // Sincronização de 12 meses: guarda onde parou, tenta de novo se a rede cair e continua sozinha quando o app volta a abrir
 let syncing = false, paintSync = () => {};
-async function runSync(days = 365) {
+const idle = async () => { while (syncing) await new Promise((ok) => setTimeout(ok, 300)); }; // o botão espera a leitura automática acabar
+async function runSync(days = 365, quiet = false) {
   if (syncing) return; syncing = true; const box = document.getElementById("sync"), show = (t) => { box.textContent = t; box.hidden = !t; paintSync(t); };
   try {
-    let st = null; try { st = JSON.parse(store.get("sync")); } catch {} if (!st || st.by !== S.me.id || Date.now() - st.at > 6 * 3600e3) st = { by: S.me.id, to: null, cursor: null, n: 0, days };
+    let st = null; try { st = JSON.parse(store.get("sync")); } catch {} if (!st || st.by !== S.me.id || Date.now() - st.at > 6 * 3600e3) st = { by: S.me.id, to: null, cursor: null, n: 0, days, quiet };
     for (let i = 0, bad = 0; i < 80; i++) {
-      store.set("sync", JSON.stringify({ ...st, at: Date.now() })); show(`Sincronizando… ${st.n} lançamentos até agora`);
+      store.set("sync", JSON.stringify({ ...st, at: Date.now() })); show(st.quiet ? "Atualizando…" : `Sincronizando… ${st.n} lançamentos até agora`);
       let r; try { r = await api("POST", "belvo/sync", { to: st.to, cursor: st.cursor, days: st.days }); bad = 0; } catch (e) { if (e.status === 422) { store.set("sync"); await load(); await render(); } if (!S.me || e.status === 422 || /venceu|Conecte/.test(e.message) || ++bad > 4) throw e; show("A conexão falhou. Tentando de novo…"); await new Promise((ok) => setTimeout(ok, bad * 2000)); continue; }
       st = { ...st, to: r.to, cursor: r.next, n: st.n + r.saved }; if (r.next) continue;
-      store.set("sync"); show(""); toast(`Tudo em dia: ${st.n} lançamentos sincronizados.`); await load(); if (!document.querySelector("dialog[open]")) await render(); return;
+      store.set("sync"); show(""); if (!st.quiet) toast(`Tudo em dia: ${st.n} lançamentos sincronizados.`); await load(); if (!document.querySelector("dialog[open]") && !(st.quiet && document.activeElement?.matches("input, select, textarea"))) await render(); return;
     }
     throw new Error("A sincronização demorou demais. Abra Contas e família para continuar.");
   } catch (e) { show(""); if (e.status !== 422) paintSync("A sincronização parou antes do fim. Ela continua de onde parou quando você reabrir o portal."); throw e; } finally { syncing = false; }
 }
 // Pede dados novos a cada banco, um por vez, e depois lê o que chegou
 async function askBanks() {
-  if (syncing) return; const box = document.getElementById("sync"), show = (t) => { box.textContent = t; box.hidden = !t; paintSync(t); }, res = new Map();
+  await idle(); const box = document.getElementById("sync"), show = (t) => { box.textContent = t; box.hidden = !t; paintSync(t); }, res = new Map();
   try { show("Consultando os bancos… pode levar alguns minutos"); for (let k = 0; k < 20; k++) { const r = await api("POST", "belvo/refresh", {}); if (r.name) { res.set(r.name, r.err); show(`${r.name}: ${r.err ? "sem resposta" : "pronto"}. Continuando…`); } if (!r.more) break; } } catch (e) { await load(); await render(); throw e; } finally { show(""); }
   store.set("sync"); await runSync(35); const bad = [...res].filter(([, e]) => e);
   if (!res.size) toast("Os bancos já foram consultados hoje. Li o que estava no Belvo."); else if (bad.length) sheet("Alguns bancos não responderam", bad.map(([n, e]) => h("p", {}, `${n}: ${e}`)), h("p", { class: "mut" }, "Os dados que já estavam no Belvo foram lidos."));
 }
-const resumeSync = () => { if (S.me && store.get("sync") && can()) runSync().catch((e) => toast(e.message)); };
+const resumeSync = () => {
+  if (!S.me || !can()) return; if (store.get("sync")) return void runSync().catch((e) => toast(e.message));
+  // Ao abrir, lê sozinho o que chegou no Belvo se a última leitura tem mais de 30 minutos (isso não gasta o limite do banco)
+  const c = S.base?.connections[0], min = 30 * 60e3; if (!c?.last_sync || c.status === "expired" || Date.now() - Date.parse(c.last_sync) < min || Date.now() - Number(store.get("auto") || 0) < min) return;
+  store.set("auto", String(Date.now())); runSync(35, true).catch(() => {});
+};
 document.addEventListener("visibilitychange", () => { if (!document.hidden) resumeSync(); });
 const ACC = [["bank", "Contas", "bank"], ["credit", "Cartões", "card"], ["invest", "Investimentos", "trend"], ["loan", "Empréstimos e financiamentos", "fee"], ["sheet", "Planilha", "list"]];
 const VIS = [["full", "Família vê tudo", "saldo e lançamentos"], ["totals", "Só os totais", "sem o detalhe dos lançamentos"], ["private", "Só eu vejo", "fica fora das contas da família"]];
@@ -396,7 +402,7 @@ function editAccount(a) {
 async function contas() {
   const p = query(), want = p.get("convidar"); if (p.has("belvo")) { history.replaceState(null, "", location.pathname + "#/contas"); try { await api("POST", "belvo/finish", { code: p.get("belvo"), state: p.get("estado") }); toast("Belvo conectado. Agora sincronize."); } catch (e) { toast(e.message); } }
   await load(); const B = S.base, conn = B.connections[0], me = B.members.find((x) => x.id === S.me.id), prog2 = h("p", { class: "note", role: "status" }), diag = h("div");
-  const sync = act(async () => { store.set("sync"); paintSync = (t) => { prog2.textContent = t; }; await runSync(); });
+  const sync = act(async () => { await idle(); store.set("sync"); paintSync = (t) => { prog2.textContent = t; }; await runSync(); });
   const pv = h("div"), file = h("input", { type: "file", accept: ".xlsx,.ofx,.pdf", onchange: act(async (e) => { const f = e.target.files[0]; if (!f) return; pv.replaceChildren(h("p", {}, "Lendo o arquivo…")); try { pv.replaceChildren(/\.pdf$/i.test(f.name) ? billPreview(await (await import("./fatura.js")).openBill(await f.arrayBuffer())) : /\.ofx$/i.test(f.name) ? ofxPreview(await f.arrayBuffer()) : sheetPreview(await readBudget(await f.arrayBuffer(), { cats: B.cats, me: S.me, members: B.members }))); } catch (x) { pv.replaceChildren(); throw x; } finally { e.target.value = ""; } }) });
   if (want && S.me.role === "owner") { history.replaceState(null, "", location.pathname + "#/contas"); setTimeout(invite); }
   const groups = ACC.map(([type, title]) => { const l = B.accounts.filter((a) => a.type === type && (type !== "invest" || a.balance)); return l.length ? [h("h2", {}, title), h("div", { class: "card flush" }, h("div", { class: "lines" }, l.map(accountRow)))] : null; }).filter(Boolean);
