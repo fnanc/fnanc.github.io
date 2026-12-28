@@ -6,6 +6,9 @@ if (top !== self) document.documentElement.hidden = true; // não funciona dentr
 import { readBudget, readOfx } from "./xlsx.js";
 import { run, split, kindOf } from "./crises.js";
 
+// Dentro de outro site, alguém poderia cobrir a tela e fazer você tocar sem ver
+if (window.top !== window.self) { document.body.textContent = "Abra o Fnanc direto em fnanc.github.io."; throw new Error("Fnanc não abre dentro de outra página."); }
+const ENTRY = { config: "A entrada com Google ainda não foi configurada.", expirou: "O pedido expirou. Tente entrar de novo.", cancelou: "A entrada com Google foi cancelada.", google: "O Google não confirmou a entrada. Tente de novo.", admin: "Só a conta do administrador pode abrir o portal pela primeira vez.", convite: "Este convite expirou ou já foi usado. Peça um novo.", "outro-email": "Este convite é para outro e-mail. Entre com a conta Google que recebeu o convite.", "sem-acesso": "Esta conta Google ainda não tem acesso. Peça um convite à família." };
 const app = document.getElementById("app"), toastEl = document.getElementById("toast"); let toastT;
 const toast = (m) => { toastEl.textContent = m; toastEl.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove("on"), 4500); };
 const S = { me: null, family: "", base: null, who: "all", win: 24, hide: false };
@@ -42,7 +45,7 @@ const query = () => new URLSearchParams(location.hash.split("?")[1] || "");
 const mark = () => { const i = h("img", { src: "mark.svg", alt: "", width: 38, height: 42 }); return i; };
 const cover = (t, ...k) => app.replaceChildren(h("div", { class: "cover" }, h("div", { class: "cover-top" }, mark(), h("p", { class: "brand" }, "Fnanc")), h("div", { class: "cover-body" }, h("h1", {}, t), k)));
 async function enter(setup, ready) {
-  const inv = location.hash.startsWith("#/convite") && query().get("c"), err = new URLSearchParams(location.search).get("erro"), alert = err ? h("p", { class: "cover-err", role: "alert" }, err) : null;
+  const inv = location.hash.startsWith("#/convite") && query().get("c"), err = new URLSearchParams(location.search).get("erro"), alert = err ? h("p", { class: "cover-err", role: "alert" }, Object.hasOwn(ENTRY, err) ? ENTRY[err] : "Não foi possível entrar. Tente de novo.") : null;
   if (err) history.replaceState(null, "", location.pathname + location.hash);
   if (!ready) return cover("Quase pronto", h("p", {}, "Falta ligar a entrada com Google nas configurações."));
   let i; if (inv) try { i = await api("POST", "auth/invite", { invite: inv }); } catch (e) { return cover("Convite indisponível", h("p", {}, e.message)); }
@@ -61,6 +64,7 @@ const head = (t, ...k) => h("div", { class: "head" }, h("h1", {}, t), ...k, eye(
 const pickWho = (cls) => { const e = sel("who", [["all", "Família"], ...S.base.members.map((m) => [m.id, m.name.split(" ")[0]])], S.who, (x) => { S.who = x.target.value; render(); }); e.className = cls || "chip"; e.setAttribute("aria-label", "De quem"); return e; };
 const whoSel = () => (S.base.members.length > 1 ? pickWho() : null);
 const eye = () => h("button", { class: "eye", type: "button", title: S.hide ? "Mostrar valores" : "Esconder valores", "aria-label": S.hide ? "Mostrar valores" : "Esconder valores", "aria-pressed": String(S.hide), onclick: () => { S.hide = !S.hide; store.set("hide", S.hide ? "1" : null); setHidden(S.hide); render(); } }, icon(S.hide ? "eyeoff" : "eye", 20));
+const leaveAll = () => { if (confirm("Sair do Fnanc em todos os aparelhos, inclusive neste?")) act(async () => { await api("POST", "auth/logout", { all: true }); await leave(); }, null)(); };
 const leave = act(async () => { await api("POST", "auth/logout").catch(() => {}); store.set("t"); S.me = null; S.who = "all"; location.hash = ""; await boot(); });
 let seq = 0;
 async function render() {
@@ -104,7 +108,8 @@ function catPicker(value, onPick) {
 async function mais() {
   const row = (id, sub) => h("a", { class: "line", href: "#/" + id }, h("span", { class: "dot" }, icon(PAGES[id][2])), h("span", { class: "grow" }, h("strong", {}, PAGES[id][0]), h("small", {}, sub)), icon("next", 20));
   return h("div", {}, head("Mais"), h("div", { class: "card flush" }, h("div", { class: "lines" }, row("semana", "O que evitar e os limites da semana"), row("projecao", "Próximos 12 meses e mudanças previstas"), row("investimentos", "O que está aplicado em cada banco"), row("categorias", "Como os gastos são separados"), row("contas", "Belvo, planilha e quem participa"),
-    h("button", { class: "line", onclick: leave }, h("span", { class: "dot" }, icon("out")), h("span", { class: "grow" }, h("strong", {}, "Sair"), h("small", {}, S.base.email || ""))))));
+    h("button", { class: "line", onclick: leave }, h("span", { class: "dot" }, icon("out")), h("span", { class: "grow" }, h("strong", {}, "Sair"), h("small", {}, S.base.email || ""))),
+    h("button", { class: "line", onclick: leaveAll }, h("span", { class: "dot" }, icon("out")), h("span", { class: "grow" }, h("strong", {}, "Sair de todos os aparelhos"), h("small", {}, "Use se perder o celular"))))));
 }
 
 // ---------- Investimentos ----------
