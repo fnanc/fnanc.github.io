@@ -360,11 +360,14 @@ async function runSync(days = 365, quiet = false) {
   if (syncing) return; syncing = true; const box = document.getElementById("sync"), show = (t) => { box.textContent = t; box.hidden = !t; paintSync(t); };
   try {
     let st = null; try { st = JSON.parse(store.get("sync")); } catch {} if (!st || st.by !== S.me.id || Date.now() - st.at > 6 * 3600e3) st = { by: S.me.id, to: null, cursor: null, n: 0, days, quiet };
+    const paint = async (busy) => { await load(); if (!document.querySelector("dialog[open]") && !(busy && document.activeElement?.matches("input, select, textarea"))) await render(); };
+    if (st.cursor) { // retomada do meio: os saldos podem ter mudado desde o começo, então lê de novo antes de continuar
+      show("Atualizando os saldos…"); try { await api("POST", "belvo/sync", { accounts: true }); await paint(true); } catch (e) { if (!S.me || e.status === 422 || /venceu|Conecte/.test(e.message)) { if (e.status === 422) { store.set("sync"); await load(); await render(); } throw e; } }
+    }
     for (let i = 0, bad = 0; i < 80; i++) {
       store.set("sync", JSON.stringify({ ...st, at: Date.now() })); show(st.quiet ? "Atualizando…" : `Sincronizando… ${st.n} lançamentos até agora`);
       let r; try { r = await api("POST", "belvo/sync", { to: st.to, cursor: st.cursor, days: st.days }); bad = 0; } catch (e) { if (e.status === 422) { store.set("sync"); await load(); await render(); } if (!S.me || e.status === 422 || /venceu|Conecte/.test(e.message) || ++bad > 4) throw e; show("A conexão falhou. Tentando de novo…"); await new Promise((ok) => setTimeout(ok, bad * 2000)); continue; }
       const first = !st.cursor; st = { ...st, to: r.to, cursor: r.next, n: st.n + r.saved };
-      const paint = async (busy) => { await load(); if (!document.querySelector("dialog[open]") && !(busy && document.activeElement?.matches("input, select, textarea"))) await render(); };
       if (r.next) { if (first && !location.hash.startsWith("#/contas")) { store.set("sync", JSON.stringify({ ...st, at: Date.now() })); await paint(true).catch(() => {}); } continue; } // os saldos chegam no primeiro passo: mostra já, sem esperar os lançamentos
       store.set("sync"); show(""); if (!st.quiet) toast(`Tudo em dia: ${st.n} lançamentos sincronizados.`); await paint(st.quiet); return;
     }
